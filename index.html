@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Prompter">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>Teleprompter Bluetooth</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: estúdio de gravação, direto e funcional
+   IDEA: o monitor de um teleprompter de TV, com a luz vermelha de "no ar"
+   PICTURE: a própria tela de leitura, com faixa-guia e seta
+   COLOUR and TYPE: preto de estúdio, branco, vermelho tally; Atkinson Hyperlegible
+   LAYOUT: roteiro e ajustes em uma coluna; atalhos ao lado em telas largas */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f0f11);--ink:light-dark(#121214,#f2f2f2);--mut:light-dark(#5b5b63,#a3a3ad);--line:light-dark(#dedee3,#2a2a30);--panel:light-dark(#f4f4f6,#18181c);--red:#e5241b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
+.band{padding:calc(clamp(20px,4vw,48px) + env(safe-area-inset-top)) max(5vw,16px,env(safe-area-inset-right)) calc(clamp(20px,4vw,48px) + env(safe-area-inset-bottom));max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0 0 6px;text-wrap:balance;display:flex;align-items:center;gap:12px}
+h1 i{width:14px;height:14px;border-radius:50%;background:var(--red);box-shadow:0 0 0 5px color-mix(in srgb,var(--red) 22%,transparent);flex:none}
+h2{font-size:20px;margin:0 0 12px}
+.sub{color:var(--mut);margin:0 0 22px}
+.grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:28px}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+textarea{width:100%;min-height:42vh;resize:vertical;font:17px/1.6 inherit;font-family:inherit;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink)}
+textarea:focus,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.meta{display:flex;justify-content:space-between;color:var(--mut);font-size:14px;margin:6px 2px 18px;flex-wrap:wrap;gap:8px}
+.go{display:flex;gap:10px;flex-wrap:wrap}
+button{font:inherit;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.primary{background:var(--red);border-color:var(--red);color:#fff;font-weight:700;font-size:18px;padding:0 26px}
+.set{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px 18px;margin-top:24px}
+@media(max-width:600px){.set{grid-template-columns:minmax(0,1fr)}}
+label{display:block;font-size:14px;color:var(--mut)}
+label b{color:var(--ink);font-weight:700;float:right}
+input[type=range]{width:100%;accent-color:var(--red);height:32px}
+.chk{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:16px;min-height:44px}
+.chk input{width:22px;height:22px;accent-color:var(--red)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.keys{list-style:none;margin:0;padding:0}
+.keys li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:10px 0;border-bottom:1px solid var(--line);align-items:center}
+.keys li:last-child{border:0}
+.chips{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+kbd{font:700 13px/1 inherit;font-family:inherit;padding:7px 9px;border-radius:7px;border:1px solid var(--line);background:var(--bg);display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+kbd button{min-height:0;padding:0 2px;border:0;background:none;color:var(--mut);font-size:15px;line-height:1}
+.add{min-height:36px;padding:0 12px;font-size:14px}
+.add.wait{background:var(--red);color:#fff;border-color:var(--red)}
+.last{margin:14px 0 0;font-size:14px;color:var(--mut)}
+.last kbd{font-size:14px}
+.note{font-size:14px;color:var(--mut);margin:14px 0 0}
+.small{min-height:36px;font-size:14px;padding:0 12px;margin-top:12px}
+/* Tela de leitura */
+#pr{position:fixed;inset:0;background:#000;color:#fff;display:none;overflow:hidden;z-index:10;cursor:none}
+#pr.on{display:block}
+#pr.ui{cursor:auto}
+#view{position:absolute;inset:0;overflow:hidden}
+#txt{will-change:transform;margin:0 auto;font-weight:700;line-height:1.35;text-wrap:pretty}
+#txt p{margin:0 0 .9em}
+#pr.voice #rec i{background:#2ecc71}
+#rec #left{color:#9a9aa2;font-weight:400}
+#bar button.act{background:var(--red);border-color:var(--red)}
+.bk{margin-top:22px;border:1px solid var(--line);border-radius:12px;padding:0 14px;background:var(--panel)}
+.bk summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:700}
+.bk textarea{min-height:110px;font-size:14px;margin:10px 0;background:var(--bg)}
+.bk .row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+#txt mark{background:none;color:#ffd60a}
+#txt .pz{display:inline-block;font-size:.45em;vertical-align:middle;color:#8a8a92;border:2px solid #55555c;border-radius:999px;padding:.15em .8em;margin:0 .2em;letter-spacing:.02em}
+.lib{display:flex;gap:8px;margin:0 0 12px;flex-wrap:wrap}
+.lib select{flex:1 1 200px;min-height:44px;font:inherit;font-size:16px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.lib .del.sure{background:var(--red);border-color:var(--red);color:#fff}
+.tips{font-size:14px;color:var(--mut);margin:-8px 2px 18px}
+.tips mark{background:none;color:#b8860b;font-weight:700}
+#flip{position:absolute;inset:0}
+#guide{position:absolute;left:0;right:0;height:1.5em;pointer-events:none;border-block:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05)}
+#guide::before{content:"";position:absolute;left:10px;top:50%;translate:0 -50%;border:14px solid transparent;border-left:20px solid var(--red)}
+.fade{position:absolute;left:0;right:0;pointer-events:none}
+#ft{top:0;height:18%;background:linear-gradient(#000,transparent)}
+#fb{bottom:0;height:22%;background:linear-gradient(transparent,#000)}
+#bar{position:absolute;left:0;right:0;top:calc(env(safe-area-inset-top) + 60px);display:flex;gap:3px;align-items:center;justify-content:safe center;padding:0 6px;transition:opacity .25s;overflow-x:auto;scrollbar-width:none}
+#pr:not(.ui) #bar{opacity:0;pointer-events:none}
+#bar button{flex:none;background:rgba(38,38,43,.92);border-color:#3a3a40;color:#fff;min-width:38px;min-height:40px;padding:0 6px;font-size:15px}
+@media(max-width:480px){#bar .st{display:none}}
+#xit{position:absolute;top:calc(10px + env(safe-area-inset-top));left:12px;z-index:2;background:rgba(28,28,32,.92);border:1px solid #3a3a40;color:#fff;font-weight:700;padding:0 16px;transition:opacity .25s}
+#pr:not(.ui) #xit{opacity:.35}
+#bar .st{font-size:14px;color:#bbb;padding:0 8px;white-space:nowrap}
+#top{position:absolute;top:env(safe-area-inset-top);left:0;right:0;height:4px;background:#222}
+#prog{height:100%;width:0;background:var(--red)}
+#rec{position:absolute;top:calc(12px + env(safe-area-inset-top));right:14px;font:700 14px/1 inherit;font-family:inherit;color:#ddd;display:flex;gap:8px;align-items:center;white-space:nowrap}
+#rec i{width:11px;height:11px;border-radius:50%;background:#555}
+#pr.play #rec i{background:var(--red)}
+#toast{position:absolute;top:calc(112px + env(safe-area-inset-top));left:50%;translate:-50% 0;background:rgba(229,36,27,.95);color:#fff;font-weight:700;padding:8px 16px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+#toast.on{opacity:1}
+#cd{position:absolute;inset:0;display:none;place-items:center;font-size:30vmin;font-weight:700;color:var(--red);background:rgba(0,0,0,.6)}
+#cd.on{display:grid}
+@media(prefers-reduced-motion:reduce){#bar,#toast{transition:none}}
+</style>
+</head>
+<body>
+<main class="band">
+  <h1><i></i>Teleprompter</h1>
+  <p class="sub">Cole o roteiro, ajuste e controle tudo pelo teclado ou controle Bluetooth.</p>
+  <div class="grid">
+    <section>
+      <div class="lib">
+        <select id="list" aria-label="Roteiros salvos"></select>
+        <button id="new">+ Novo roteiro</button>
+        <button class="del" id="del">Excluir</button>
+        <button id="imp">Importar arquivo</button>
+        <input type="file" id="file" accept=".docx,.doc,.txt,.md,.json,application/json,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+      </div>
+      <p class="tips" id="impMsg" role="status" style="margin:-4px 2px 10px;min-height:0"></p>
+      <textarea id="src" spellcheck="true" aria-label="Roteiro"></textarea>
+      <div class="meta"><span id="stats"></span><span>Deixe uma linha em branco entre blocos para pular de bloco em bloco.</span></div>
+      <p class="tips">Marcações: escreva <b>*palavra*</b> para destacar em <mark>amarelo</mark> e <b>[pausa]</b> para mostrar uma marca de respiro.</p>
+      <div class="go">
+        <button class="primary" id="start">Iniciar leitura</button>
+      </div>
+      <div class="set">
+        <label>Tamanho da letra <b id="vFont"></b><input type="range" id="font" min="24" max="140" step="2"></label>
+        <label>Velocidade <b id="vSpeed"></b><input type="range" id="speed" min="1" max="30" step="1"></label>
+        <label>Velocidade ao segurar a tecla <b id="vHold"></b><input type="range" id="hold" min="1" max="30" step="1"></label>
+        <label>Margem lateral <b id="vMargin"></b><input type="range" id="margin" min="0" max="35" step="1"></label>
+        <label>Posição da guia <b id="vGuidePos"></b><input type="range" id="guidePos" min="15" max="60" step="1"></label>
+        <label class="chk"><input type="checkbox" id="rot">Celular de cabeça para baixo (girar 180°)</label>
+        <label class="chk"><input type="checkbox" id="mirH">Espelhar na horizontal</label>
+        <label class="chk"><input type="checkbox" id="mirV">Inverter na vertical</label>
+        <label class="chk"><input type="checkbox" id="count">Contagem de 3 s ao começar</label>
+        <label class="chk"><input type="checkbox" id="upper">Tudo em maiúsculas</label>
+        <label class="chk"><input type="checkbox" id="dim">Escurecer linhas fora da guia</label>
+      </div>
+      <details class="bk">
+        <summary>Backup dos roteiros</summary>
+        <p class="tips" style="margin:0 0 10px">Os roteiros ficam só neste aparelho. Salve um backup de vez em quando: no iPhone ele abre o menu de compartilhar, para guardar no app Arquivos, Notas ou mandar para você mesmo.</p>
+        <div class="row"><button id="bkSave">Salvar backup</button></div>
+        <textarea id="bkTxt" aria-label="Backup" placeholder="Para restaurar, cole aqui o texto do backup (ou use Importar arquivo com o arquivo .json)."></textarea>
+        <div class="row"><button id="bkLoad">Restaurar backup</button></div>
+        <p class="tips" id="bkMsg" role="status" style="margin:0 0 12px"></p>
+      </details>
+    </section>
+    <aside class="card">
+      <h2>Teclas do controle</h2>
+      <ul class="keys" id="keys"></ul>
+      <p class="last">Última tecla recebida: <kbd id="lastKey">nenhuma</kbd></p>
+      <button class="small" id="resetKeys">Restaurar teclas padrão</button>
+      <p class="note">Teleprompter de vidro com o celular de cabeça para baixo: marque “Celular de cabeça para baixo”. Se o texto aparecer invertido no vidro, marque também “Espelhar na horizontal”. A tecla O gira e a M espelha durante a leitura.</p>
+      <p class="note">Rolagem pela voz: toque em “Voz” na barra (ou aperte V) e comece a falar; o texto acompanha você e para quando você para. Precisa liberar o microfone e só funciona no app instalado, não na página dentro do Claude.</p>
+      <p class="note">Errou uma frase? Aperte B (ou Backspace) para voltar ao começo do bloco atual.</p>
+      <p class="note">Enquanto segura ↓ ou ↑, aperte → para acelerar e ← para desacelerar. Sem segurar, → e ← pulam de bloco.</p>
+      <p class="note">Pareie o teclado ou controle Bluetooth no aparelho e aperte um botão: o nome aparece acima. Para usar um botão diferente, toque em “+ tecla” e aperte o botão desejado.</p>
+      <p class="note">Botões de volume (como no controle de selfie AB Shutter no iPhone) não chegam a páginas da web. No Android, esses controles costumam enviar Enter, que já funciona.</p>
+    </aside>
+  </div>
+</main>
+
+<div id="pr" role="application" aria-label="Tela de leitura">
+  <div id="flip"><div id="view"><div id="txt"></div></div></div>
+  <div class="fade" id="ft"></div><div class="fade" id="fb"></div>
+  <div id="guide"></div>
+  <div id="top"><div id="prog"></div></div>
+  <div id="rec"><i></i><span id="clock">0:00</span><span id="left"></span></div>
+  <button id="xit" aria-label="Sair da leitura">✕ Sair</button>
+  <div id="toast"></div>
+  <div id="cd"></div>
+  <div id="bar">
+    <button id="bBack" aria-label="Bloco anterior">⏮</button>
+    <button id="bPlay" aria-label="Reproduzir ou pausar">▶</button>
+    <button id="bNext" aria-label="Próximo bloco">⏭</button>
+    <button id="bSlow" aria-label="Mais devagar">−</button>
+    <span class="st" id="bSpeed"></span>
+    <button id="bFast" aria-label="Mais rápido">+</button>
+    <button id="bSmall" aria-label="Letra menor">A−</button>
+    <span class="st" id="bFont"></span>
+    <button id="bBig" aria-label="Letra maior" style="font-size:20px">A+</button>
+    <button id="bMir" aria-label="Espelhar">⇋</button>
+    <button id="bRot" aria-label="Girar 180 graus">↻</button>
+    <button id="bVoice" aria-label="Rolagem pela voz">Voz</button>
+  </div>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem('tp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('tp_'+k,JSON.stringify(v))}catch(e){}}};
+const SAMPLE=`Texto de exemplo — apague e cole o seu roteiro.
+
+Você trabalha além da sua jornada e não sabe quanto deveria receber?
+
+A Constituição garante que a hora extra seja paga com, no mínimo, *cinquenta por cento a mais* do que a hora normal. [pausa]
+
+Se a sua empresa não paga, ou paga menos, guarde seus registros de ponto, mensagens e escalas.
+
+Ficou com dúvida? Comenta aqui embaixo que eu te explico.`;
+const ACTIONS=[
+ ['play','Reproduzir / pausar',[' ','Enter','MediaPlayPause','k']],
+ ['hold','Avançar devagar (segure)',['ArrowDown','s']],
+ ['holdBack','Voltar devagar (segure)',['ArrowUp','w']],
+ ['faster','Rolagem automática mais rápida',[']','.']],
+ ['slower','Rolagem automática mais lenta',['[',',']],
+ ['next','Próximo bloco',['ArrowRight','PageDown','MediaTrackNext']],
+ ['prev','Bloco anterior',['ArrowLeft','PageUp','MediaTrackPrevious']],
+ ['bigger','Letra maior',['+','=']],
+ ['smaller','Letra menor',['-','_']],
+ ['mirror','Espelhar',['m']],
+ ['rotate','Girar 180°',['o']],
+ ['redo','Repetir o bloco atual',['Backspace','b']],
+ ['voice','Rolagem pela voz (liga/desliga)',['v']],
+ ['restart','Voltar ao início',['Home','r']],
+ ['full','Tela cheia',['f']],
+ ['exit','Sair da leitura',['Escape','q']]
+];
+const DEF=Object.fromEntries(ACTIONS.map(a=>[a[0],a[2]]));
+let keys=Object.assign({},DEF,store.get('keys2',{}));
+const S={font:store.get('font',56),speed:store.get('speed',8),hold:store.get('hold',6),margin:store.get('margin',8),guidePos:store.get('guidePos',30),mirH:store.get('mirH',false),mirV:store.get('mirV',false),rot:store.get('rot',false),dim:store.get('dim',true),count:store.get('count',true),upper:store.get('upper',false)};
+const src=$('src');
+const norm=k=>k.length===1?k.toLowerCase():k;
+const keyName=k=>({' ':'Espaço','ArrowUp':'↑','ArrowDown':'↓','ArrowLeft':'←','ArrowRight':'→','Escape':'Esc','MediaPlayPause':'Play/Pause','MediaTrackNext':'Faixa ›','MediaTrackPrevious':'‹ Faixa','PageUp':'Page Up','PageDown':'Page Down'}[k]||(k.length===1?k.toUpperCase():k));
+const esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function stats(){const w=(src.value.trim().match(/\S+/g)||[]).length;const m=w/140;$('stats').textContent=w+' palavras · cerca de '+(m<1?Math.max(1,Math.round(m*60))+' s':Math.round(m*10)/10+' min')+' de fala'}
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+let scripts=store.get('scripts',null);
+if(!Array.isArray(scripts)||!scripts.length)scripts=[{id:uid(),text:store.get('text',SAMPLE)}];
+let cur=store.get('cur','');if(!scripts.some(x=>x.id===cur))cur=scripts[0].id;
+const curS=()=>scripts.find(x=>x.id===cur);
+const titleOf=t=>{const l=(t.trim().split('\n')[0]||'').replace(/[*\[\]]/g,'').trim();return l?(l.length>45?l.slice(0,45)+'…':l):'Sem título'};
+function renderList(){$('list').innerHTML=scripts.map(x=>`<option value="${esc(x.id)}"${x.id===cur?' selected':''}>${esc(titleOf(x.text))}</option>`).join('')}
+function saveLib(){store.set('scripts',scripts);store.set('cur',cur)}
+function openScript(id){cur=id;src.value=curS().text;saveLib();renderList();stats()}
+src.addEventListener('input',()=>{curS().text=src.value;saveLib();renderList();stats()});
+$('list').onchange=e=>openScript(e.target.value);
+$('new').onclick=()=>{const x={id:uid(),text:''};scripts.unshift(x);openScript(x.id);src.focus()};
+let delT=0;$('del').onclick=()=>{const b=$('del');
+  if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='Confirmar exclusão';clearTimeout(delT);delT=setTimeout(()=>{b.classList.remove('sure');b.textContent='Excluir'},3000);return}
+  clearTimeout(delT);b.classList.remove('sure');b.textContent='Excluir';
+  scripts=scripts.filter(x=>x.id!==cur);if(!scripts.length)scripts=[{id:uid(),text:''}];openScript(scripts[0].id)};
+openScript(cur);
+async function unzipEntry(buf,name){
+  const dv=new DataView(buf),dec=new TextDecoder();let e=buf.byteLength-22;
+  while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;
+  if(e<0)throw new Error('zip');
+  let n=dv.getUint16(e+10,true),off=dv.getUint32(e+16,true);
+  for(let i=0;i<n;i++){
+    const m=dv.getUint16(off+10,true),csz=dv.getUint32(off+20,true),nl=dv.getUint16(off+28,true),xl=dv.getUint16(off+30,true),cl=dv.getUint16(off+32,true),lo=dv.getUint32(off+42,true);
+    if(dec.decode(new Uint8Array(buf,off+46,nl))===name){
+      const data=new Uint8Array(buf,lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true),csz);
+      if(m===0)return dec.decode(data);
+      const out=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+      return dec.decode(out);
+    }
+    off+=46+nl+xl+cl;
+  }
+  throw new Error('entry');
+}
+function docxText(xml){
+  const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const doc=new DOMParser().parseFromString(xml,'application/xml');
+  const on=el=>!!el&&!/^(0|false|none)$/i.test(el.getAttributeNS(W,'val')||'');
+  const out=[];
+  for(const p of doc.getElementsByTagNameNS(W,'p')){
+    if(p.closest&&p.closest('Fallback'))continue;
+    let s='',inB=false;
+    for(const r of p.getElementsByTagNameNS(W,'r')){
+      if(r.parentNode&&r.parentNode.localName==='r')continue;
+      const pr=r.getElementsByTagNameNS(W,'rPr')[0];
+      const b=!!pr&&(on(pr.getElementsByTagNameNS(W,'b')[0])||on(pr.getElementsByTagNameNS(W,'highlight')[0]));
+      let t='';
+      for(const c of r.childNodes){if(c.namespaceURI!==W)continue;if(c.localName==='t')t+=c.textContent;else if(c.localName==='tab')t+=' ';else if(c.localName==='br'||c.localName==='cr')t+='\n'}
+      if(!t)continue;t=t.replace(/\*/g,'');
+      if(b&&!inB){const ws=t.match(/^\s*/)[0];s+=ws+'*';t=t.slice(ws.length);inB=true}
+      else if(!b&&inB){const ws=s.match(/\s*$/)[0];s=s.slice(0,s.length-ws.length)+'*'+ws;inB=false}
+      s+=t;
+    }
+    if(inB)s=s.replace(/\s*$/,'')+'*';
+    s=s.replace(/\*\*/g,'').trim();
+    if(s.replace(/\*/g,'').trim())out.push(s);
+  }
+  return out.join('\n\n');
+}
+function restore(str){
+  const d=JSON.parse(str),list=Array.isArray(d)?d:d&&d.scripts;if(!Array.isArray(list))throw new Error('fmt');
+  let n=0;for(const x of list){if(!x||typeof x.text!=='string'||!x.text.trim())continue;if(scripts.some(y=>y.text===x.text))continue;scripts.push({id:uid(),text:x.text});n++}
+  saveLib();renderList();return n;
+}
+let bkT=0;function bkMsg(m){const el=$('bkMsg');el.textContent=m;clearTimeout(bkT);bkT=setTimeout(()=>el.textContent='',8000)}
+$('bkSave').onclick=async()=>{
+  const d=new Date(),stamp=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  const data=JSON.stringify({app:'teleprompter',v:1,date:stamp,scripts:scripts.map(x=>({text:x.text}))},null,1);
+  try{const f=new File([data],'roteiros-backup-'+stamp+'.json',{type:'application/json'});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Backup dos roteiros'});bkMsg('Backup salvo ('+scripts.length+' roteiros).');return}}
+  catch(e){if(e&&e.name==='AbortError')return}
+  try{await navigator.clipboard.writeText(data);bkMsg('Backup copiado ('+scripts.length+' roteiros). Cole num lugar seguro, como o app Notas.');return}catch(e){}
+  $('bkTxt').value=data;$('bkTxt').focus();$('bkTxt').select();bkMsg('Copie todo o texto da caixa abaixo e guarde num lugar seguro.');
+};
+$('bkLoad').onclick=()=>{const v=$('bkTxt').value.trim();if(!v){bkMsg('Cole o texto do backup na caixa primeiro.');return}
+  try{const n=restore(v);$('bkTxt').value='';bkMsg(n?n+' roteiro(s) restaurado(s).':'Esses roteiros já estavam na lista.')}catch(e){bkMsg('Esse texto não parece um backup do teleprompter.')}};
+let impT=0;function impMsg(m){const el=$('impMsg');el.textContent=m;clearTimeout(impT);impT=setTimeout(()=>el.textContent='',6000)}
+$('imp').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    let text;
+    if(/\.json$/i.test(f.name)){const n=restore(await f.text());impMsg(n?n+' roteiro(s) restaurado(s) do backup.':'Esses roteiros já estavam na lista.');return}
+    if(/\.docx$/i.test(f.name))text=docxText(await unzipEntry(await f.arrayBuffer(),'word/document.xml'));
+    else if(/\.doc$/i.test(f.name)){impMsg('Arquivos .doc antigos não são lidos. No Word, use Salvar como → .docx.');return}
+    else text=await f.text();
+    text=text.replace(/\r\n?/g,'\n').trim();
+    if(!text){impMsg('Não encontrei texto nesse arquivo.');return}
+    const x={id:uid(),text};scripts.unshift(x);openScript(x.id);impMsg('Importado: '+f.name);
+  }catch(err){impMsg('Não consegui ler esse arquivo. Tente salvá-lo como .docx ou .txt.')}
+};
+
+
+const fmt={font:v=>v+' px',speed:v=>v,hold:v=>v,margin:v=>v+'%',guidePos:v=>v+'%'};
+for(const k of ['font','speed','hold','margin','guidePos']){const el=$(k);el.value=S[k];$('v'+k[0].toUpperCase()+k.slice(1)).textContent=fmt[k](S[k]);el.oninput=()=>{S[k]=+el.value;store.set(k,S[k]);$('v'+k[0].toUpperCase()+k.slice(1)).textContent=fmt[k](S[k]);if(on)layout()}}
+for(const k of ['rot','mirH','mirV','count','upper','dim']){const el=$(k);el.checked=S[k];el.onchange=()=>{S[k]=el.checked;store.set(k,S[k]);if(on)layout()}}
+
+let capture=null;
+function renderKeys(){$('keys').innerHTML=ACTIONS.map(([id,label])=>`<li><span>${label}</span><button class="add${capture===id?' wait':''}" data-add="${id}">${capture===id?'Aperte…':'+ tecla'}</button><div class="chips">${(keys[id]||[]).map((k,i)=>`<kbd>${esc(keyName(k))}<button data-del="${id}" data-i="${i}" aria-label="Remover">×</button></kbd>`).join('')||'<span class="note" style="margin:0">sem tecla</span>'}</div></li>`).join('')}
+$('keys').onclick=e=>{const a=e.target.closest('[data-add]'),d=e.target.closest('[data-del]');if(a){capture=capture===a.dataset.add?null:a.dataset.add;a.blur();renderKeys()}if(d){keys[d.dataset.del].splice(+d.dataset.i,1);store.set('keys2',keys);renderKeys()}};
+$('resetKeys').onclick=()=>{keys=JSON.parse(JSON.stringify(DEF));store.set('keys2',keys);renderKeys()};
+renderKeys();
+
+// ---- leitura ----
+const pr=$('pr'),txt=$('txt'),view=$('view');
+let lastMode='hold',voice=false,rec=null,words=[],wEls=[],vi=0,vTarget=0,resync=false,held=0,on=false,playing=false,pos=0,maxPos=0,last=0,tween=null,elapsed=0,uiT=0,wake=null,cdT=null;
+function layout(){
+  const H=view.clientHeight,gy=H*S.guidePos/100;
+  txt.style.fontSize=S.font+'px';txt.style.padding=`${gy}px ${S.margin}vw ${H}px`;
+  txt.style.textTransform=S.upper?'uppercase':'none';
+  const g=$('guide');g.style.top=(gy-S.font*.2)+'px';g.style.height=(S.font*1.35+S.font*.1)+'px';
+  pr.style.transform=`rotate(${S.rot?180:0}deg) scale(${S.mirH?-1:1},${S.mirV?-1:1})`;
+  const m=S.dim?`linear-gradient(to bottom,rgba(0,0,0,.3) ${gy-S.font*1.7}px,#000 ${gy-S.font*.35}px,#000 ${gy+S.font*1.55}px,rgba(0,0,0,.3) ${gy+S.font*3.2}px)`:'none';
+  view.style.webkitMaskImage=m;view.style.maskImage=m;
+  maxPos=Math.max(0,txt.scrollHeight-H);pos=Math.min(pos,maxPos);paint();
+  $('bSpeed').textContent='Vel. '+S.speed;$('bFont').textContent=S.font+' px';
+}
+function paint(){txt.style.transform=`translateY(${-pos}px)`;$('prog').style.width=(maxPos?pos/maxPos*100:0)+'%'}
+function pxs(){return S.speed*S.font*.09}
+function frame(t){
+  if(!on)return;const dt=Math.min(.1,(t-last)/1000);last=t;
+  if(tween){const k=Math.min(1,(t-tween.t0)/350);pos=tween.a+(tween.b-tween.a)*(1-(1-k)**3);if(k>=1)tween=null;if(voice){vTarget=pos;resync=true}}
+  else if(held){pos=Math.max(0,Math.min(maxPos,pos+held*S.hold*S.font*.09*dt));if(playing||voice)elapsed+=dt;if(voice){vTarget=pos;resync=true}}
+  else if(voice){pos+=(vTarget-pos)*Math.min(1,dt*4);elapsed+=dt}
+  else if(playing){pos+=pxs()*dt;elapsed+=dt;if(pos>=maxPos){pos=maxPos;setPlay(false);toast('Fim do roteiro')}}
+  paint();$('clock').textContent=mmss(elapsed);$('left').textContent=' · faltam '+mmss(remaining());
+  requestAnimationFrame(frame);
+}
+const mmss=x=>Math.floor(x/60)+':'+String(Math.floor(x%60)).padStart(2,'0');
+function gyNow(){return view.clientHeight*S.guidePos/100}
+function remaining(){
+  if(voice&&wEls.length)return Math.max(0,wEls.length-vi)/2.5;
+  const end=Math.max(0,maxPos-gyNow()),left=end-pos;if(left<=1)return 0;
+  return left/((lastMode==='hold'?S.hold:S.speed)*S.font*.09);
+}
+const nw=w=>w.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
+function wrapWords(){
+  const tw=document.createTreeWalker(txt,NodeFilter.SHOW_TEXT),nodes=[];
+  while(tw.nextNode()){const n=tw.currentNode;if(!n.parentElement.closest('.pz')&&n.nodeValue.trim())nodes.push(n)}
+  for(const n of nodes){const f=document.createDocumentFragment();
+    for(const part of n.nodeValue.split(/(\s+)/)){if(!part)continue;
+      if(/^\s+$/.test(part))f.appendChild(document.createTextNode(part));
+      else{const sp=document.createElement('span');sp.className='w';sp.textContent=part;f.appendChild(sp)}}
+    n.replaceWith(f)}
+  wEls=[...txt.querySelectorAll('.w')];words=wEls.map(e=>nw(e.textContent));
+}
+function wordAt(){const y=pos+gyNow()-S.font*.2;const i=wEls.findIndex(e=>e.offsetTop>=y);return i<0?wEls.length:i}
+function onSpeech(e){
+  if(resync){vi=wordAt();resync=false}
+  let t='';for(let i=e.resultIndex;i<e.results.length;i++)t+=e.results[i][0].transcript+' ';
+  const h=t.split(/\s+/).map(nw).filter(Boolean).slice(-5),L=h.length;if(!L)return;
+  let best=-1,bs=0;
+  for(let j=Math.max(0,vi-2);j<Math.min(words.length,vi+35);j++){
+    let sc=0;for(let k=0;k<L;k++){const wj=j-(L-1-k);if(wj>=0&&words[wj]===h[k])sc+=h[k].length>2?1:.5}
+    if(sc>bs+.01){bs=sc;best=j}
+  }
+  if(best>=0&&bs>=(L>=2?1.5:1)&&best+1>vi){vi=best+1;const el=wEls[Math.min(vi,wEls.length-1)];vTarget=Math.max(0,Math.min(maxPos,el.offsetTop-gyNow()))}
+}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function voiceOn(){
+  if(!SR){toast('Voz indisponível neste navegador');return}
+  setPlay(false);voice=true;vi=wordAt();vTarget=pos;
+  try{rec=new SR();rec.lang='pt-BR';rec.continuous=true;rec.interimResults=true;rec.onresult=onSpeech;
+    rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'||e.error==='audio-capture'){voiceOff();toast('Microfone bloqueado')}};
+    rec.onend=()=>{if(voice&&on)setTimeout(()=>{if(voice&&on&&rec)try{rec.start()}catch(x){}},250)};
+    rec.start()}catch(x){voiceOff();toast('Não consegui ligar o microfone');return}
+  pr.classList.add('voice');$('bVoice').classList.add('act');toast('Voz ligada: pode falar');
+}
+function voiceOff(){voice=false;pr.classList.remove('voice');$('bVoice').classList.remove('act');if(rec){const r0=rec;rec=null;r0.onend=null;try{r0.abort()}catch(x){}}}
+function toggleVoice(){if(voice){voiceOff();toast('Voz desligada')}else voiceOn()}
+function go(b){tween={a:pos,b:Math.max(0,Math.min(maxPos,b)),t0:performance.now()}}
+function blocks(){const H=view.clientHeight,gy=H*S.guidePos/100;return [...txt.children].map(p=>p.offsetTop-gy)}
+function redo(){const bs=blocks().filter(y=>y<=pos+4);go(bs.length?bs[bs.length-1]:0);toast('Repetindo o bloco')}
+function next(){const b=blocks().find(y=>y>pos+4);go(b==null?maxPos:b)}
+function prev(){const bs=blocks().filter(y=>y<pos-4);go(bs.length?bs[bs.length-1]:0)}
+function setPlay(v){
+  if(v&&voice)voiceOff();if(v)lastMode='auto';
+  if(v&&pos>=maxPos)pos=0;
+  if(v&&S.count&&pos<2&&!cdT){countdown();return}
+  playing=v;pr.classList.toggle('play',v);$('bPlay').textContent=v?'❚❚':'▶';
+}
+function countdown(){let n=3;const c=$('cd');c.textContent=n;c.classList.add('on');cdT=setInterval(()=>{n--;if(n<=0){clearInterval(cdT);c.classList.remove('on');playing=true;pr.classList.add('play');$('bPlay').textContent='❚❚';setTimeout(()=>cdT=null,50)}else c.textContent=n},1000)}
+function cancelCd(){if(cdT){clearInterval(cdT);cdT=null;$('cd').classList.remove('on')}}
+let toastT=0;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),900)}
+function showUi(){pr.classList.add('ui');clearTimeout(uiT);uiT=setTimeout(()=>pr.classList.remove('ui'),3000)}
+async function enter(){
+  const paras=src.value.split(/\n\s*\n/).map(s=>s.trim()).filter(Boolean);
+  if(!paras.length){src.focus();return}
+  txt.innerHTML=paras.map(p=>'<p>'+esc(p).replace(/\*([^*\n]+)\*/g,'<mark>$1</mark>').replace(/\[\s*(pausa|respira)\s*\]/gi,'<span class="pz">pausa</span>').replace(/\n/g,'<br>')+'</p>').join('');
+  wrapWords();
+  src.blur();on=true;pr.classList.add('on');pos=0;elapsed=0;tween=null;setPlay(false);layout();showUi();
+  last=performance.now();requestAnimationFrame(frame);
+  try{wake=await navigator.wakeLock.request('screen')}catch(e){}
+}
+function exit(){voiceOff();on=false;held=0;cancelCd();setPlay(false);pr.classList.remove('on');try{wake&&wake.release()}catch(e){}wake=null;try{document.fullscreenElement&&document.exitFullscreen()}catch(e){}}
+function full(){try{document.fullscreenElement?document.exitFullscreen():pr.requestFullscreen().catch(()=>toast('Tela cheia indisponível'))}catch(e){toast('Tela cheia indisponível')}}
+function setSpeed(d){S.speed=Math.max(1,Math.min(30,S.speed+d));store.set('speed',S.speed);$('speed').value=S.speed;$('vSpeed').textContent=S.speed;$('bSpeed').textContent='Vel. '+S.speed;toast('Velocidade '+S.speed)}
+function setFont(d){const H=view.clientHeight,gy=H*S.guidePos/100,r=txt.scrollHeight?(pos+gy)/txt.scrollHeight:0;S.font=Math.max(24,Math.min(140,S.font+d));store.set('font',S.font);$('font').value=S.font;$('vFont').textContent=S.font+' px';layout();pos=Math.max(0,Math.min(maxPos,r*txt.scrollHeight-gy));paint();toast('Letra '+S.font)}
+function setHold(d){S.hold=Math.max(1,Math.min(30,S.hold+d));store.set('hold',S.hold);$('hold').value=S.hold;$('vHold').textContent=S.hold;toast('Velocidade '+S.hold)}
+function rotate(){S.rot=!S.rot;store.set('rot',S.rot);$('rot').checked=S.rot;layout();toast(S.rot?'Girado 180°':'Posição normal')}
+function mirror(){S.mirH=!S.mirH;store.set('mirH',S.mirH);$('mirH').checked=S.mirH;layout();toast(S.mirH?'Espelhado':'Normal')}
+const run={play:()=>{if(cdT){cancelCd();return}setPlay(!playing);toast(playing?'Rodando':'Pausado')},faster:()=>setSpeed(1),slower:()=>setSpeed(-1),next,prev,bigger:()=>setFont(4),smaller:()=>setFont(-4),mirror,rotate,redo,voice:toggleVoice,restart:()=>{cancelCd();setPlay(false);go(0);elapsed=0},full,exit};
+
+document.addEventListener('keydown',e=>{
+  const k=norm(e.key);$('lastKey').textContent=keyName(e.key)+(e.code&&e.code!==e.key?' ('+e.code+')':'');
+  if(capture){e.preventDefault();if(k!=='Unidentified'){const id=capture;for(const a in keys)keys[a]=keys[a].filter(x=>x!==k);keys[id].push(k);store.set('keys2',keys)}capture=null;renderKeys();return}
+  if(!on)return;
+  const act=Object.keys(keys).find(a=>keys[a].includes(k));
+  if(held&&(act==='next'||act==='prev')){e.preventDefault();setHold(act==='next'?1:-1);return}
+  if(act==='hold'||act==='holdBack'){e.preventDefault();tween=null;held=act==='hold'?1:-1;if(!playing)lastMode='hold';return}
+  if(act){e.preventDefault();if(!e.repeat||['faster','slower','bigger','smaller','next','prev'].includes(act))run[act]()}
+});
+document.addEventListener('keyup',e=>{const k=norm(e.key);if([...(keys.hold||[]),...(keys.holdBack||[])].includes(k))held=0});
+addEventListener('blur',()=>held=0);
+pr.addEventListener('pointermove',showUi);
+view.addEventListener('click',()=>{if(pr.classList.contains('ui'))run.play();showUi()});
+$('start').onclick=enter;
+$('bPlay').onclick=()=>{run.play();showUi()};$('bNext').onclick=next;$('bBack').onclick=prev;
+$('bFast').onclick=()=>setSpeed(1);$('bSlow').onclick=()=>setSpeed(-1);$('bMir').onclick=mirror;$('bRot').onclick=rotate;$('bVoice').onclick=()=>{toggleVoice();showUi()};$('bSmall').onclick=()=>setFont(-4);$('bBig').onclick=()=>setFont(4);$('xit').onclick=e=>{e.stopPropagation();exit()};
+pr.addEventListener('touchstart',showUi,{passive:true});
+let wy=null;view.addEventListener('wheel',e=>{if(!on)return;e.preventDefault();tween=null;pos=Math.max(0,Math.min(maxPos,pos+e.deltaY));paint()},{passive:false});
+view.addEventListener('touchstart',e=>{wy=e.touches[0].clientY},{passive:true});
+view.addEventListener('touchmove',e=>{if(wy==null)return;const y=e.touches[0].clientY,d=(wy-y)*(S.mirV!==S.rot?-1:1);wy=y;tween=null;pos=Math.max(0,Math.min(maxPos,pos+d));paint()},{passive:true});
+addEventListener('resize',()=>{if(on)layout()});
+document.addEventListener('visibilitychange',async()=>{if(on&&document.visibilityState==='visible'&&!wake){try{wake=await navigator.wakeLock.request('screen')}catch(e){}}});
+}
+</script>
+<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>
+</body>
+</html>
