@@ -113,6 +113,7 @@ kbd button{min-height:0;padding:0 2px;border:0;background:none;color:var(--mut);
         <select id="list" aria-label="Roteiros salvos"></select>
         <button id="new">+ Novo roteiro</button>
         <button class="del" id="del">Excluir</button>
+        <button id="paste">Colar roteiro</button>
         <button id="imp">Importar arquivo</button>
         <input type="file" id="file" accept=".docx,.doc,.txt,.md,.json,application/json,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
       </div>
@@ -303,6 +304,35 @@ $('bkLoad').onclick=()=>{const v=$('bkTxt').value.trim();if(!v){bkMsg('Cole o te
   try{const n=restore(v);$('bkTxt').value='';bkMsg(n?n+' roteiro(s) restaurado(s).':'Esses roteiros já estavam na lista.')}catch(e){bkMsg('Esse texto não parece um backup do teleprompter.')}};
 let impT=0;function impMsg(m){const el=$('impMsg');el.textContent=m;clearTimeout(impT);impT=setTimeout(()=>el.textContent='',6000)}
 $('imp').onclick=()=>$('file').click();
+
+async function decodeShare(s){
+  const m=String(s).match(/#(r|t)=([A-Za-z0-9_\-%.~!*'()]+)/);if(!m)return null;
+  if(m[1]==='t')return decodeURIComponent(m[2]);
+  let b=m[2].replace(/-/g,'+').replace(/_/g,'/');b+='='.repeat((4-b.length%4)%4);
+  const u=Uint8Array.from(atob(b),c=>c.charCodeAt(0));
+  const out=await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+  return new TextDecoder().decode(out);
+}
+function addScript(text,label){
+  text=text.replace(/\r\n?/g,'\n').trim();if(!text)return;
+  const ex=scripts.find(x=>x.text.trim()===text);
+  if(ex){openScript(ex.id);impMsg('Esse roteiro já estava na lista; abri ele.');return}
+  const x={id:uid(),text};scripts.unshift(x);openScript(x.id);impMsg(label);
+}
+async function fromHash(){
+  if(!/#(r|t)=/.test(location.hash))return;
+  try{const t=await decodeShare(location.hash);if(t)addScript(t,'Roteiro recebido pelo link.')}
+  catch(e){impMsg('Não consegui abrir o roteiro desse link. Ele pode ter sido cortado ao copiar.')}
+  try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+}
+fromHash();addEventListener('hashchange',fromHash);
+$('paste').onclick=async()=>{
+  let s='';
+  try{s=await navigator.clipboard.readText()}catch(e){impMsg('Não consegui ler o que foi copiado. Toque em “+ Novo roteiro” e cole o texto na caixa.');return}
+  if(!s.trim()){impMsg('Não há nada copiado.');return}
+  try{const t=await decodeShare(s);addScript(t||s,t?'Roteiro recebido pelo link.':'Roteiro colado.')}
+  catch(e){impMsg('Esse link de roteiro está incompleto. Copie o link inteiro de novo.')}
+};
 $('file').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
   try{
